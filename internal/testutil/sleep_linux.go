@@ -55,8 +55,8 @@ func StartSleeper(t *testing.T, cmd *exec.Cmd) {
 	}
 }
 
-// NamedSleeper exposes the test binary under the name seen by /proc.
-func NamedSleeper(t *testing.T, dir, name string) string {
+// NamedTestBinary exposes the test binary under the name seen by /proc.
+func NamedTestBinary(t *testing.T, dir, name string) string {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {

@@ -55,7 +55,7 @@ func TestProcessNameOfLongScript(t *testing.T) {
 
 func TestHasProcessNameLongNamesAndZombies(t *testing.T) {
 	name := fmt.Sprintf("rush-name-%x-worker", time.Now().UnixNano())
-	path := testutil.NamedSleeper(t, t.TempDir(), name)
+	path := testutil.NamedTestBinary(t, t.TempDir(), name)
 	cmd := exec.Command(path, "--test-sleep=30s")
 	testutil.StartSleeper(t, cmd)
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })

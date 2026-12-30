@@ -14,9 +14,24 @@ import (
 	"time"
 
 	"github.com/shenwei356/rush/internal/testutil"
+	"github.com/shenwei356/rush/process"
 )
 
-func TestMain(m *testing.M) { testutil.SleepMain(m) }
+func TestMain(m *testing.M) {
+	// Multicall implementations of cat may reject a custom executable name.
+	if len(os.Args) == 2 && os.Args[1] == "--test-producer" {
+		if _, err := os.Stdout.WriteString(producerPayload()); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	testutil.SleepMain(m)
+}
+
+func producerPayload() string {
+	return strings.Repeat("0123456789abcdef", 1<<17) + "|last"
+}
 
 func TestProcessWaitBeforeAllJobs(t *testing.T) {
 	for _, test := range []struct {
@@ -25,7 +40,7 @@ func TestProcessWaitBeforeAllJobs(t *testing.T) {
 		t.Run(fmt.Sprintf("appear=%t/regexp=%t", test.appear, test.regexp), func(t *testing.T) {
 			dir := t.TempDir()
 			name := fmt.Sprintf("rush-wait-%x-worker", time.Now().UnixNano())
-			worker := testutil.NamedSleeper(t, dir, name)
+			worker := testutil.NamedTestBinary(t, dir, name)
 			startWorker := func() *exec.Cmd {
 				p := exec.Command(worker, "--test-sleep=30s")
 				testutil.StartSleeper(t, p)
@@ -96,37 +111,44 @@ func TestProcessWaitBeforeAllJobs(t *testing.T) {
 
 func TestProcessWaitDrainsWatchedProducer(t *testing.T) {
 	dir := t.TempDir()
-	cat, err := exec.LookPath("cat")
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := fmt.Sprintf("rush-cat-%x", time.Now().UnixNano())
-	if err := os.Symlink(cat, filepath.Join(dir, name)); err != nil {
-		t.Fatal(err)
-	}
-	// Exceed the pipe capacity so the watched process cannot exit until read.
-	payload := strings.Repeat("0123456789abcdef", 1<<17) + "|last"
-	if err := os.WriteFile(dir+"/data", []byte(payload), 0600); err != nil {
-		t.Fatal(err)
-	}
+	name := fmt.Sprintf("rush-producer-%x", time.Now().UnixNano())
 	if err := os.WriteFile(dir+"/side", []byte("side|"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	producer := exec.Command(filepath.Join(dir, name), dir+"/data")
-	pipe, err := producer.StdoutPipe()
+	reader, writer, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer reader.Close()
+	defer writer.Close()
+	producer := exec.Command(testutil.NamedTestBinary(t, dir, name), "--test-producer")
+	producer.Stdout, producer.Stderr = writer, os.Stderr
 	if err := producer.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = producer.Process.Kill(); _ = producer.Wait() }()
+	defer func() {
+		if producer.ProcessState == nil {
+			_ = producer.Process.Kill()
+			_ = producer.Wait()
+		}
+	}()
+
+	// Verify the writer is blocked and visible to -w before starting rush.
+	waitForFullOutputPipe(t, writer.Fd())
+	_ = writer.Close()
+	if found, err := process.HasProcessName(t.Context(), name); err != nil || !found {
+		t.Fatalf("watched producer %q not found: %v", name, err)
+	}
 	cmd := rushTestCommand(t, "", "-w", name, "-u", "0.01", "-i", dir+"/side", "-i", "-", "-i", dir+"/side",
 		"-D", "|", "-n", "4", "--pipe", "cat")
-	cmd.Stdin = pipe
+	cmd.Stdin = reader
 	waitForRush(t, cmd, 5*time.Second)
+	_ = reader.Close()
+	if err := producer.Wait(); err != nil {
+		t.Fatalf("watched producer failed: %v", err)
+	}
 	got := fmt.Sprint(cmd.Stdout)
-	if cmd.ProcessState.ExitCode() != 0 || got != "side|"+payload+"|side|" {
+	if cmd.ProcessState.ExitCode() != 0 || got != "side|"+producerPayload()+"|side|" {
 		t.Fatalf("exit=%d bytes=%d stderr=%s", cmd.ProcessState.ExitCode(), len(got), cmd.Stderr)
 	}
 }
