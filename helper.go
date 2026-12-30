@@ -29,6 +29,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/mod/semver"
 )
 
 // VERSION of this package
@@ -38,23 +40,28 @@ func isStdin(file string) bool {
 	return file == "-"
 }
 
-func checkVersion() {
-	app := "rush"
-	fmt.Printf("%s v%s\n", app, VERSION)
+// printVersion keeps local version queries independent of network access.
+func printVersion(checkUpdate bool) {
+	fmt.Printf("rush v%s\n", VERSION)
+	if !checkUpdate {
+		return
+	}
 	fmt.Println("\nChecking new version...")
 
 	version, releaseURL, err := latestRelease()
 	checkError(err)
-	if version == "v"+VERSION {
-		fmt.Printf("You are using the latest version of %s\n", app)
-	} else {
-		// A local development build can be ahead of the latest published release.
-		fmt.Printf("Latest release: %s %s at %s\n", app, version, releaseURL)
+	switch semver.Compare(version, "v"+VERSION) {
+	case 1:
+		fmt.Printf("New version available: rush %s at %s\n", version, releaseURL)
+	case -1:
+		fmt.Printf("Your version of rush is newer than the latest release (%s)\n", version)
+	default:
+		fmt.Println("You are using the latest version of rush")
 	}
 }
 
 // latestRelease validates GitHub's release redirect and releases the response
-// before checkVersion can exit on error. The timeout also covers redirects.
+// before printVersion can exit on error. The timeout also covers redirects.
 func latestRelease() (version, releaseURL string, err error) {
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Get("https://github.com/shenwei356/rush/releases/latest")
@@ -73,6 +80,9 @@ func latestRelease() (version, releaseURL string, err error) {
 	version = strings.TrimSuffix(strings.TrimPrefix(finalURL.Path, tagPath), "/")
 	if version == "" {
 		return "", "", fmt.Errorf("check latest release: unexpected release URL %s", finalURL)
+	}
+	if !semver.IsValid(version) {
+		return "", "", fmt.Errorf("invalid release version: %q", version)
 	}
 	return version, finalURL.String(), nil
 }

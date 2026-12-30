@@ -1,7 +1,7 @@
 # rush -- a cross-platform command-line tool for executing jobs in parallel
 
 [![Built with GoLang](https://img.shields.io/badge/powered_by-go-6362c2.svg?style=flat)](https://golang.org)
-[![Cross-platform](https://img.shields.io/badge/platform-any-ec2eb4.svg?style=flat)](#download)
+[![Cross-platform](https://img.shields.io/badge/platform-any-ec2eb4.svg?style=flat)](#method-1-download-binaries)
 [![Latest Version](https://img.shields.io/github/release/shenwei356/rush.svg?style=flat?maxAge=86400)](https://github.com/shenwei356/rush/releases)
 [![Github Releases](https://img.shields.io/github/downloads/shenwei356/rush/latest/total.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases)
 
@@ -134,25 +134,26 @@ Scoop selects the 32-bit, 64-bit, or ARM64 binary for your system. The bucket ma
 
 #### Method 1: Download binaries
 
-[rush v0.11.1](https://github.com/shenwei356/rush/releases/tag/v0.11.1)
-[![Github Releases (by Release)](https://img.shields.io/github/downloads/shenwei356/rush/v0.11.1/total.svg)](https://github.com/shenwei356/rush/releases/tag/v0.11.1)
+[rush v0.12.0](https://github.com/shenwei356/rush/releases/tag/v0.12.0)
+[![Github Releases (by Release)](https://img.shields.io/github/downloads/shenwei356/rush/v0.12.0/total.svg)](https://github.com/shenwei356/rush/releases/tag/v0.12.0)
 
-***Tip: run `rush -V` to check update !!!***
+Run `rush -V` to print the installed version without accessing the network.
+Use `rush --check-update` or `rush -V --check-update` to compare it with the latest GitHub release.
 
-OS     |Arch      |File,                                                                                                                           |Download Count
+OS     |Arch      |File                                                                                                                            |Download Count
 :------|:---------|:-------------------------------------------------------------------------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-Linux  |32-bit    |[rush_linux_386.tar.gz](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_linux_386.tar.gz)                      |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_linux_386.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_linux_386.tar.gz)
-Linux  |**64-bit**|[**rush_linux_amd64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_linux_amd64.tar.gz)              |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_linux_amd64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_linux_amd64.tar.gz)
-Linux  |**arm64** |[**rush_linux_arm64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_linux_arm64.tar.gz)              |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_linux_arm64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_linux_arm64.tar.gz)
-OS X   |**64-bit**|[**rush_darwin_amd64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_darwin_amd64.tar.gz)            |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_darwin_amd64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_darwin_amd64.tar.gz)
-OS X   |**arm64** |[**rush_darwin_arm64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_darwin_arm64.tar.gz)            |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_darwin_arm64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_darwin_arm64.tar.gz)
-Windows|32-bit    |[rush_windows_386.exe.tar.gz](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_windows_386.exe.tar.gz)          |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_windows_386.exe.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_windows_386.exe.tar.gz)
-Windows|**64-bit**|[**rush_windows_amd64.exe.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_windows_amd64.exe.tar.gz)  |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_windows_amd64.exe.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_windows_amd64.exe.tar.gz)
-Windows|**arm64** |[**rush_windows_arm64.exe.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_windows_arm64.exe.tar.gz)  |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_windows_arm64.exe.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_windows_arm64.exe.tar.gz)
-OpenBSD|**64-bit**|[**rush_openbsd_amd64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_openbsd_amd64.tar.gz)            |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_openbsd_amd64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_openbsd_amd64.tar.gz)
-OpenBSD|**arm64** |[**rush_openbsd_arm64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_openbsd_arm64.tar.gz)            |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_openbsd_arm64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_openbsd_arm64.tar.gz)
-FreeBSD|**64-bit**|[**rush_freebsd_amd64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_freebsd_amd64.tar.gz)          |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_freebsd_amd64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_freebsd_amd64.tar.gz)
-FreeBSD|**arm64** |[**rush_freebsd_arm64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_freebsd_arm64.tar.gz)          |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_freebsd_arm64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.11.1/rush_freebsd_arm64.tar.gz)
+Linux  |32-bit    |[rush_linux_386.tar.gz](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_linux_386.tar.gz)                      |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_linux_386.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_linux_386.tar.gz)
+Linux  |**64-bit**|[**rush_linux_amd64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_linux_amd64.tar.gz)              |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_linux_amd64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_linux_amd64.tar.gz)
+Linux  |**arm64** |[**rush_linux_arm64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_linux_arm64.tar.gz)              |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_linux_arm64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_linux_arm64.tar.gz)
+OS X   |**64-bit**|[**rush_darwin_amd64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_darwin_amd64.tar.gz)            |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_darwin_amd64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_darwin_amd64.tar.gz)
+OS X   |**arm64** |[**rush_darwin_arm64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_darwin_arm64.tar.gz)            |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_darwin_arm64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_darwin_arm64.tar.gz)
+Windows|32-bit    |[rush_windows_386.exe.tar.gz](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_windows_386.exe.tar.gz)          |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_windows_386.exe.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_windows_386.exe.tar.gz)
+Windows|**64-bit**|[**rush_windows_amd64.exe.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_windows_amd64.exe.tar.gz)  |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_windows_amd64.exe.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_windows_amd64.exe.tar.gz)
+Windows|**arm64** |[**rush_windows_arm64.exe.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_windows_arm64.exe.tar.gz)  |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_windows_arm64.exe.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_windows_arm64.exe.tar.gz)
+OpenBSD|**64-bit**|[**rush_openbsd_amd64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_openbsd_amd64.tar.gz)            |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_openbsd_amd64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_openbsd_amd64.tar.gz)
+OpenBSD|**arm64** |[**rush_openbsd_arm64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_openbsd_arm64.tar.gz)            |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_openbsd_arm64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_openbsd_arm64.tar.gz)
+FreeBSD|**64-bit**|[**rush_freebsd_amd64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_freebsd_amd64.tar.gz)          |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_freebsd_amd64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_freebsd_amd64.tar.gz)
+FreeBSD|**arm64** |[**rush_freebsd_arm64.tar.gz**](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_freebsd_arm64.tar.gz)          |[![Github Releases (by Asset)](https://img.shields.io/github/downloads/shenwei356/rush/latest/rush_freebsd_arm64.tar.gz.svg?maxAge=3600)](https://github.com/shenwei356/rush/releases/download/v0.12.0/rush_freebsd_arm64.tar.gz)
 
 
 Just [download](https://github.com/shenwei356/rush/releases) compressed
@@ -301,6 +302,8 @@ Waiting before starting jobs:
     expressions (partial matching; use ^ and $ for a whole name). Matching ignores
     case by default on Windows. Use the process name, not a command line or path.
     Checks exclude rush itself.
+  - While waiting for processes to exit, rush reads piped input so a writer
+    can finish. Regular input files are read after the wait.
   - The condition is checked only before the run. Jobs then follow -j and other
     start limits. --dry-run skips waiting; Ctrl+C cancels it.
 
@@ -311,7 +314,8 @@ Resource limits:
     --load 100% uses the CPU count as the threshold.
   - --memfree 1G waits for at least 1 GiB of available physical memory;
     0 disables this limit. Uppercase size suffixes use powers of 1024,
-    and lowercase suffixes use powers of 1000.
+    and lowercase suffixes use powers of 1000. Limits above physical memory
+    are rejected before opening run files, except in dry runs.
   - Below half the --memfree threshold, rush stops the youngest running job
     and requeues it without consuming a retry attempt. Its buffered stdout
     is discarded; stderr already written remains visible.
@@ -395,6 +399,7 @@ Examples:
 Flags:
   -v, --assign strings                    assign the value val to the variable var (format: var=val, val
                                           also supports replacement strings)
+      --check-update                      print version information and check GitHub for updates
       --cleanup-time int                  time to allow child processes to clean up between stop / kill
                                           signals (unit: seconds, 0 for no time) (default 3) (default 3)
   -c, --continue                          continue jobs. NOTES: 1) successful commands are saved in file
@@ -444,7 +449,7 @@ Flags:
   -T, --trim string                       trim white space (" \t\r\n") in input (available values: "l"
                                           for left, "r" for right, "lr", "rl", "b" for both side)
       --verbose                           print verbose information
-  -V, --version                           print version information and check for update
+  -V, --version                           print version information
   -W, --wait-for-process string           wait for a process name to appear before starting any jobs
   -U, --wait-for-process-duration float   seconds the process condition must stay satisfied (supports
                                           fractions)
@@ -488,6 +493,10 @@ expressions match any part of the name: `word` matches `winword.exe`; use
 `^winword\.exe$` for the whole name. Windows expressions ignore case by default;
 `(?-i)` enables case sensitivity, and `(?i)` ignores case on other platforms.
 
+On Linux, rush checks the executable name to resolve process names that may be
+truncated to 15 bytes. For scripts and symbolic links, it uses the launch name
+when it matches the kernel name prefix.
+
 **Polling limits.** The first check is immediate. Each later check follows the
 previous scan and the `-u` pause, shortened if the `-U` duration is about to end.
 Only visible processes are checked; rush itself and Unix zombies are excluded.
@@ -497,10 +506,15 @@ reduce missed changes at the cost of more scanning, without guaranteeing
 detection of every short-lived process. Process presence does not imply service
 readiness.
 
-Waiting happens before opening output or successful-command files. Once
-released, jobs follow `-j` and the resource limits below; later changes to the
-watched processes do not pause jobs. `--dry-run` skips waiting, `--verbose` prints
-a waiting notice, and `Ctrl+C` cancels the wait.
+While `-w` waits for processes to exit, rush reads piped input so the upstream
+process can finish even if its output exceeds the pipe capacity. Regular input
+files are read after the wait. Mixing files and pipes preserves the order of
+the `-i` arguments. Both `-w` and `-W` postpone opening output and
+successful-command files until the wait ends.
+
+Once released, jobs follow `-j` and the resource limits below. Later changes to
+the watched processes do not pause jobs. `--dry-run` skips waiting, `--verbose`
+prints a waiting notice, and `Ctrl+C` cancels the wait.
 
 ### Job starts and resource limits
 
@@ -518,8 +532,9 @@ seq 10 | rush -j 4 --delay 0.5 --load 100% --memfree 1G 'run-task {}'
 ```
 
 Memory suffixes use powers of 1024 when uppercase (`K/M/G/T/P`) and 1000 when
-lowercase. Nonzero sizes below one byte are rejected. `--dry-run` validates the
-options without waiting for resources.
+lowercase. Nonzero sizes below one byte are rejected. If `--memfree` exceeds
+total physical memory, rush exits before opening output or successful-command
+files. `--dry-run` checks the syntax and range without probing system resources.
 
 **Memory pressure.** Below half the `--memfree` threshold, rush stops the youngest
 running job and requeues it without consuming a retry attempt. Its buffered

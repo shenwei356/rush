@@ -29,6 +29,22 @@ var availableMemory = func() (available, total uint64, err error) {
 	return stats.Available, stats.Total, nil
 }
 
+// CheckFreeMemory reports whether a job can start now. An impossible limit
+// is an error, while temporary memory pressure only delays the start.
+func CheckFreeMemory(minimum uint64) (bool, error) {
+	if minimum == 0 {
+		return true, nil
+	}
+	available, total, err := availableMemory()
+	if err != nil {
+		return false, fmt.Errorf("read available memory: %w", err)
+	}
+	if minimum > total {
+		return false, fmt.Errorf("--memfree %d bytes exceeds physical memory %d bytes", minimum, total)
+	}
+	return available >= minimum, nil
+}
+
 // startGate serializes actual process starts, not just worker creation.
 type startGate struct {
 	startMu   sync.Mutex
@@ -90,19 +106,13 @@ func (g *startGate) start(c *Command, cmd *exec.Cmd, controller processControlle
 					wait = resourcePollInterval
 				}
 			}
-			if g.minMemory > 0 {
-				available, total, err := availableMemory()
-				if err != nil {
-					g.state.Stop(runstate.Cause{Kind: runstate.Internal, Status: 1})
-					return fmt.Errorf("read available memory: %w", err)
-				}
-				if g.minMemory > total {
-					g.state.Stop(runstate.Cause{Kind: runstate.Internal, Status: 1})
-					return fmt.Errorf("--memfree %d bytes exceeds physical memory %d bytes", g.minMemory, total)
-				}
-				if available < g.minMemory {
-					wait = resourcePollInterval
-				}
+			ready, err := CheckFreeMemory(g.minMemory)
+			if err != nil {
+				g.state.Stop(runstate.Cause{Kind: runstate.Internal, Status: 1})
+				return err
+			}
+			if !ready {
+				wait = resourcePollInterval
 			}
 		}
 		if wait <= 0 {

@@ -386,8 +386,9 @@ func TestInputFileIsNotInheritedByChildren(t *testing.T) {
 
 func TestInputRestoresInheritedFlags(t *testing.T) {
 	for _, nonblock := range []bool{false, true} {
-		for _, interrupt := range []bool{false, true} {
-			t.Run(fmt.Sprintf("nonblock=%t/interrupt=%t", nonblock, interrupt), func(t *testing.T) {
+		for _, mode := range []string{"normal", "interrupt", "interrupt-wait"} {
+			interrupt := mode != "normal"
+			t.Run(fmt.Sprintf("nonblock=%t/%s", nonblock, mode), func(t *testing.T) {
 				// Use raw pipe descriptors so os.File.Fd does not itself switch
 				// a Go-created pipe from nonblocking to blocking mode.
 				fds := make([]int, 2)
@@ -413,7 +414,12 @@ func TestInputRestoresInheritedFlags(t *testing.T) {
 				if !interrupt {
 					_ = writer.Close()
 				}
-				cmd := rushTestCommand(t, "", "--cleanup-time", "0", "echo {}")
+				args := []string{"--cleanup-time", "0"}
+				if mode == "interrupt-wait" {
+					// Keep the process wait active while stdin is blocked.
+					args = append(args, "-w", "rush-absent-worker", "-U", "60")
+				}
+				cmd := rushTestCommand(t, "", append(args, "echo {}")...)
 				cmd.Stdin = reader
 				if err := cmd.Start(); err != nil {
 					t.Fatal(err)

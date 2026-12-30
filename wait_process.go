@@ -98,15 +98,15 @@ func waitForProcess(ctx context.Context, condition processWait, probe func(conte
 }
 
 // waitBeforeRun keeps interrupts responsive before the job signal monitor exists.
-func waitBeforeRun(condition processWait, verbose bool) (int, error) {
+func waitBeforeRun(config Config, streams []int) (map[int][]inputRecord, int, error) {
+	condition := config.ProcessWait
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, terminationSignals()...)
 	defer signal.Stop(signals)
 	done := make(chan error, 1)
 	go func() {
-		if verbose {
+		if config.Verbose {
 			state := "disappear"
 			if condition.present {
 				state = "appear"
@@ -115,16 +115,52 @@ func waitBeforeRun(condition processWait, verbose bool) (int, error) {
 		}
 		done <- waitForProcess(ctx, condition, condition.matcher.Exists)
 	}()
-	select {
-	case sig := <-signals:
-		return terminationStatus(sig), nil
-	case err := <-done:
-		// Prefer an already queued interrupt to releasing the jobs.
+
+	// A watched writer cannot exit while its pipe is full. Buffer its records
+	// by input position so regular files can still be read after the wait.
+	var inputDone chan error
+	var buffered map[int][]inputRecord
+	if !condition.present && len(streams) != 0 {
+		buffered = make(map[int][]inputRecord, len(streams))
+		inputDone = make(chan error, 1)
+		go func() {
+			var err error
+			for _, i := range streams {
+				buffered[i], err = readInput(ctx, config.Infiles[i], config.RecordDelimiter, nil)
+				if err != nil || ctx.Err() != nil {
+					break
+				}
+			}
+			inputDone <- err
+		}()
+	}
+	defer func() {
+		cancel()
+		if inputDone != nil {
+			<-inputDone // Restore inherited input flags before exiting.
+		}
+	}()
+	for done != nil || inputDone != nil {
 		select {
 		case sig := <-signals:
-			return terminationStatus(sig), nil
-		default:
+			return nil, terminationStatus(sig), nil
+		case err := <-done:
+			if err != nil {
+				return nil, 0, err
+			}
+			done = nil
+		case err := <-inputDone:
+			inputDone = nil
+			if err != nil {
+				return nil, 0, err
+			}
 		}
-		return 0, err
+	}
+	// Prefer an already queued interrupt to releasing the jobs.
+	select {
+	case sig := <-signals:
+		return nil, terminationStatus(sig), nil
+	default:
+		return buffered, 0, nil
 	}
 }

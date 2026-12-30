@@ -48,6 +48,12 @@ func (transport versionTestTransport) RoundTrip(request *http.Request) (*http.Re
 			target = "/shenwei356/rush/releases/tag/v" + VERSION
 		case "current-query":
 			target = "/shenwei356/rush/releases/tag/v" + VERSION + "?expanded=true"
+		case "metadata":
+			target = "/shenwei356/rush/releases/tag/v" + VERSION + "+build.1"
+		case "prerelease":
+			target = "/shenwei356/rush/releases/tag/v" + VERSION + "-rc.1"
+		case "invalid":
+			target = "/shenwei356/rush/releases/tag/latest"
 		case "older":
 			target = "/shenwei356/rush/releases/tag/v0.1.0"
 		case "wrong-repository":
@@ -83,16 +89,28 @@ func (body *versionResponseBody) Close() error {
 	return os.WriteFile(body.closedFile, []byte("closed"), 0600)
 }
 
+func TestVersionOffline(t *testing.T) {
+	for _, flag := range []string{"-V", "--version"} {
+		stdout, stderr, code := runLegacyRush(t, "", []string{"RUSH_TEST_VERSION_RESPONSE=network-error"}, flag)
+		if code != 0 || stdout != "rush v"+VERSION+"\n" || stderr != "" {
+			t.Errorf("%s: exit=%d stdout=%q stderr=%q", flag, code, stdout, stderr)
+		}
+	}
+}
+
 func TestVersionCheckResponses(t *testing.T) {
 	nextVersion := nextVersionForTest()
 	for _, test := range []struct {
 		mode, diagnostic string
 		success          bool
 	}{
-		{"new", "rush v" + nextVersion + " at https://github.com/shenwei356/rush/releases/tag/v" + nextVersion, true},
+		{"new", "New version available: rush v" + nextVersion + " at https://github.com/shenwei356/rush/releases/tag/v" + nextVersion, true},
 		{"current", "You are using the latest version", true},
 		{"current-query", "You are using the latest version", true},
-		{"older", "Latest release: rush v0.1.0", true},
+		{"metadata", "You are using the latest version of rush", true},
+		{"prerelease", "Your version of rush is newer than the latest release (v" + VERSION + "-rc.1)", true},
+		{"older", "Your version of rush is newer than the latest release (v0.1.0)", true},
+		{"invalid", "invalid release version", false},
 		{"deadline", "rush v" + nextVersion + " at", true},
 		{"http-error", "503", false},
 		{"no-release", "unexpected release URL", false},
@@ -104,8 +122,15 @@ func TestVersionCheckResponses(t *testing.T) {
 		t.Run(test.mode, func(t *testing.T) {
 			closed := t.TempDir() + "/closed"
 			env := []string{"RUSH_TEST_VERSION_RESPONSE=" + test.mode, "RUSH_TEST_VERSION_BODY_CLOSED=" + closed}
-			stdout, stderr, code := runLegacyRush(t, "", env, "--version")
-			if (code == 0) != test.success || !strings.Contains(stdout+stderr, test.diagnostic) {
+			args := []string{"--check-update"}
+			if test.mode == "new" {
+				args = append(args, "-V")
+			}
+			stdout, stderr, code := runLegacyRush(t, "", env, args...)
+			prefix := "rush v" + VERSION + "\n\nChecking new version...\n"
+			if (code == 0) != test.success || !strings.HasPrefix(stdout, prefix) ||
+				(test.success && (stderr != "" || !strings.Contains(stdout, test.diagnostic))) ||
+				(!test.success && !strings.Contains(stderr, test.diagnostic)) {
 				t.Fatalf("exit=%d stdout=%q stderr=%q", code, stdout, stderr)
 			}
 			if test.mode != "network-error" {

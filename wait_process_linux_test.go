@@ -94,6 +94,43 @@ func TestProcessWaitBeforeAllJobs(t *testing.T) {
 	}
 }
 
+func TestProcessWaitDrainsWatchedProducer(t *testing.T) {
+	dir := t.TempDir()
+	cat, err := exec.LookPath("cat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := fmt.Sprintf("rush-cat-%x", time.Now().UnixNano())
+	if err := os.Symlink(cat, filepath.Join(dir, name)); err != nil {
+		t.Fatal(err)
+	}
+	// Exceed the pipe capacity so the watched process cannot exit until read.
+	payload := strings.Repeat("0123456789abcdef", 1<<17) + "|last"
+	if err := os.WriteFile(dir+"/data", []byte(payload), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir+"/side", []byte("side|"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	producer := exec.Command(filepath.Join(dir, name), dir+"/data")
+	pipe, err := producer.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := producer.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = producer.Process.Kill(); _ = producer.Wait() }()
+	cmd := rushTestCommand(t, "", "-w", name, "-u", "0.01", "-i", dir+"/side", "-i", "-", "-i", dir+"/side",
+		"-D", "|", "-n", "4", "--pipe", "cat")
+	cmd.Stdin = pipe
+	waitForRush(t, cmd, 5*time.Second)
+	got := fmt.Sprint(cmd.Stdout)
+	if cmd.ProcessState.ExitCode() != 0 || got != "side|"+payload+"|side|" {
+		t.Fatalf("exit=%d bytes=%d stderr=%s", cmd.ProcessState.ExitCode(), len(got), cmd.Stderr)
+	}
+}
+
 func TestProcessWaitInterrupt(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
 		output := filepath.Join(t.TempDir(), "output")

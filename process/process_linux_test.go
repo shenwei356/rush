@@ -38,7 +38,19 @@ func TestLinuxProcessExitSnapshot(t *testing.T) {
 
 func TestLinuxLongExecutableExclusions(t *testing.T) {
 	const name = "rush-long-running-worker"
-	path := testutil.NamedSleeper(t, t.TempDir(), name)
+	// Give the executable a real name independent of argv[0].
+	path := t.TempDir() + "/" + name
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0700); err != nil {
+		t.Fatal(err)
+	}
 	for _, phase := range []string{"graceful", "force", "unrelated", "empty"} {
 		t.Run(phase, func(t *testing.T) {
 			opts := &Options{NoStopExes: []string{"all"}, NoKillExes: []string{name}}
@@ -55,6 +67,7 @@ func TestLinuxLongExecutableExclusions(t *testing.T) {
 			}
 			defer controller.Close()
 			cmd := exec.CommandContext(context.Background(), path, "--test-sleep=30s")
+			cmd.Args[0] = name[:15] + "-alias"
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			testutil.StartSleeper(t, cmd)
 			waited := make(chan struct{})
@@ -79,7 +92,7 @@ func TestLinuxLongExecutableExclusions(t *testing.T) {
 				// Empty exclusions must not require executable-name inspection.
 				originalName := linuxProcessName
 				t.Cleanup(func() { linuxProcessName = originalName })
-				linuxProcessName = func(context.Context, int) (string, error) {
+				linuxProcessName = func(int, string) (string, error) {
 					return "", errors.New("unexpected executable-name lookup")
 				}
 			}
@@ -112,7 +125,7 @@ func TestLinuxFullNameRejectsChangedIdentity(t *testing.T) {
 	p.identity++
 	originalName := linuxProcessName
 	t.Cleanup(func() { linuxProcessName = originalName })
-	linuxProcessName = func(context.Context, int) (string, error) {
+	linuxProcessName = func(int, string) (string, error) {
 		return "/usr/bin/rush-long-running-worker", nil
 	}
 	if _, err := fullPlatformProcessName(p); err == nil || !strings.Contains(err.Error(), "identity changed") {

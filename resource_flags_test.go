@@ -107,6 +107,24 @@ func TestInvalidResourceFlagsPreserveOutput(t *testing.T) {
 	}
 }
 
+func TestImpossibleMemoryLimitPreservesRunFiles(t *testing.T) {
+	dir := t.TempDir()
+	output, journal := dir+"/output", dir+"/journal"
+	if err := os.WriteFile(output, []byte("preserved"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, code := runLegacyRush(t, "x\n", nil, "--memfree", "8192P", "-o", output, "-c", "-C", journal, "echo executed")
+	if code != 1 || !strings.Contains(stderr, "exceeds physical memory") {
+		t.Fatalf("exit=%d stderr=%q", code, stderr)
+	}
+	if data, err := os.ReadFile(output); err != nil || string(data) != "preserved" {
+		t.Errorf("output changed: %q, %v", data, err)
+	}
+	if _, err := os.Stat(journal); !os.IsNotExist(err) {
+		t.Errorf("unexpected journal: %v", err)
+	}
+}
+
 func TestInvalidTimeFlagsRejectedBeforeExecution(t *testing.T) {
 	for _, test := range []struct{ flag, value string }{
 		{"delay", "9223372036.854776"},

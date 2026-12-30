@@ -5,6 +5,7 @@ package process
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"testing"
@@ -14,6 +15,43 @@ import (
 )
 
 func TestMain(m *testing.M) { testutil.SleepMain(m) }
+
+func TestProcessNameOfLongScript(t *testing.T) {
+	prefix := fmt.Sprintf("r%014x", time.Now().UnixNano()&0xffffffffffffff)
+	for _, suffix := range []string{"", "-script"} {
+		name := prefix + suffix
+		t.Run(name, func(t *testing.T) {
+			path := t.TempDir() + "/" + name
+			// Block in a shell builtin so the script keeps its original PID.
+			if err := os.WriteFile(path, []byte("#!/bin/sh -e\nread line\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(path, prefix+"-argument")
+			in, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer in.Close()
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+			for _, re := range []bool{false, true} {
+				pattern := name
+				if re {
+					pattern = "^" + name + "$"
+				}
+				m, err := NewNameMatcher(pattern, re)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if found, err := m.Exists(t.Context()); err != nil || !found {
+					t.Errorf("script %q not found: %v", pattern, err)
+				}
+			}
+		})
+	}
+}
 
 func TestHasProcessNameLongNamesAndZombies(t *testing.T) {
 	name := fmt.Sprintf("rush-name-%x-worker", time.Now().UnixNano())

@@ -167,6 +167,8 @@ Waiting before starting jobs:
     expressions (partial matching; use ^ and $ for a whole name). Matching ignores
     case by default on Windows. Use the process name, not a command line or path.
     Checks exclude rush itself.
+  - While waiting for processes to exit, rush reads piped input so a writer
+    can finish. Regular input files are read after the wait.
   - The condition is checked only before the run. Jobs then follow -j and other
     start limits. --dry-run skips waiting; Ctrl+C cancels it.
 
@@ -177,7 +179,8 @@ Resource limits:
     --load 100%% uses the CPU count as the threshold.
   - --memfree 1G waits for at least 1 GiB of available physical memory;
     0 disables this limit. Uppercase size suffixes use powers of 1024,
-    and lowercase suffixes use powers of 1000.
+    and lowercase suffixes use powers of 1000. Limits above physical memory
+    are rejected before opening run files, except in dry runs.
   - Below half the --memfree threshold, rush stops the youngest running job
     and requeues it without consuming a retry attempt. Its buffered stdout
     is discarded; stderr already written remains visible.
@@ -200,9 +203,9 @@ Resource limits:
 			config.Infiles = append(config.Infiles, "-")
 		}
 
-		if config.Version {
+		if config.Version || config.CheckUpdate {
 			checkError(protectRunStream(config, os.Stdout))
-			checkVersion()
+			printVersion(config.CheckUpdate)
 			return
 		}
 
@@ -230,10 +233,21 @@ Resource limits:
 
 		// -----------------------------------------------------------------
 
-		checkError(validateRunFiles(config))
+		streams, err := validateRunFiles(config)
+		checkError(err)
+		if !config.DryRun {
+			// Reject impossible limits before waiting or touching run files.
+			// The scheduler checks current availability at each start.
+			if _, err := process.CheckFreeMemory(config.MinFreeMemory); err != nil {
+				log.Error(err)
+				os.Exit(1)
+			}
+		}
+		var buffered map[int][]inputRecord
 		if config.ProcessWait.name != "" && !config.DryRun {
-			status, waitErr := waitBeforeRun(config.ProcessWait, config.Verbose)
-			checkError(waitErr)
+			var status int
+			buffered, status, err = waitBeforeRun(config, streams)
+			checkError(err)
 			if status != 0 {
 				os.Exit(status)
 			}
@@ -288,7 +302,8 @@ Resource limits:
 
 		// New files may expose aliases through symlinked paths. Check again
 		// before truncating the output or appending any successful commands.
-		checkError(validateRunFiles(config))
+		_, err = validateRunFiles(config)
+		checkError(err)
 		// Queue interrupts before changing inherited output flags. The monitor
 		// below handles them once the run state and process options are ready.
 		signalChan := make(chan os.Signal, 2)
@@ -347,25 +362,6 @@ Resource limits:
 			PropExitStatus:      true,
 			Verbose:             config.Verbose,
 			RecordSuccessfulCmd: config.Continue,
-		}
-
-		// split function for scanner
-		recordDelimiter := []byte(config.RecordDelimiter)
-		split := func(data []byte, atEOF bool) (advance int, token []byte, err error) {
-			if atEOF && len(data) == 0 {
-				return 0, nil, nil
-			}
-			if len(recordDelimiter) == 0 {
-				return 1, data[0:1], nil
-			}
-			i := bytes.Index(data, recordDelimiter)
-			if i >= 0 {
-				return i + len(recordDelimiter), data[0 : i+len(recordDelimiter)], nil
-			}
-			if atEOF {
-				return len(data), data, nil
-			}
-			return 0, nil, nil
 		}
 
 		// ---------------------------------------------------------------
@@ -459,75 +455,26 @@ Resource limits:
 		anyCommands := false
 
 		var inputlines []inputRecord
-		for _, file := range config.Infiles {
+		for i, file := range config.Infiles {
 			if runCtx.Err() != nil {
 				break
 			}
-			// input file handler
-			var infh *os.File
-			if isStdin(file) {
-				infh = os.Stdin
-			} else {
-				infh, err = openInputFile(file)
+			if records, ok := buffered[i]; ok {
+				if len(inputlines) == 0 {
+					inputlines = records
+				} else {
+					inputlines = append(inputlines, records...)
+				}
+				delete(buffered, i)
+				continue
+			}
+			inputlines, err = readInput(runCtx, file, config.RecordDelimiter, inputlines)
+			if err != nil {
+				state.Stop(runstate.Cause{Kind: runstate.Internal, Status: 1})
 				checkInputError(err)
 			}
-			inputReader, restoreInput, readerErr := newInputReader(infh, runCtx)
-			if readerErr != nil && !isStdin(file) {
-				_ = infh.Close()
-			}
-			checkInputError(errors.Wrap(readerErr, "prepare input reader"))
-			scanner := bufio.NewScanner(inputReader)
-			inputCloserDone := make(chan struct{})
-			inputCloserExited := make(chan struct{})
-			go func(f *os.File) {
-				defer close(inputCloserExited)
-				select {
-				case <-runCtx.Done():
-					_ = f.Close()
-				case <-inputCloserDone:
-				}
-			}(infh)
-			// 2147483647: max int32
-			scanner.Buffer(make([]byte, 0, 16384), 2147483647)
-			scanner.Split(split)
-
-			for scanner.Scan() {
-				if runCtx.Err() != nil {
-					if config.Verbose {
-						log.Warningf("cancel reading file: %s", file)
-					}
-					break
-				}
-				record := scanner.Text()
-				terminated := false
-				if len(recordDelimiter) > 0 && strings.HasSuffix(record, config.RecordDelimiter) {
-					record = record[:len(record)-len(config.RecordDelimiter)]
-					terminated = true
-				}
-				// Empty records are ignored by batching, so exclude them from
-				// both stored input and the initial progress total.
-				if record == "" {
-					continue
-				}
-				inputlines = append(inputlines, inputRecord{data: record, terminated: terminated})
-			}
-			close(inputCloserDone)
-			<-inputCloserExited
-			if restoreErr := restoreInput(); restoreErr != nil {
-				state.Stop(runstate.Cause{Kind: runstate.Internal, Status: 1})
-				log.Error(errors.Wrap(restoreErr, "restore input flags"))
-			}
-			// All input is read before scheduling. Release each file now rather
-			// than retaining one descriptor per -i argument until rush exits.
-			if !isStdin(file) {
-				closeErr := infh.Close()
-				if closeErr != nil && runCtx.Err() == nil {
-					checkInputError(errors.Wrap(closeErr, "close input file"))
-				}
-			}
-			if scanErr := scanner.Err(); scanErr != nil && runCtx.Err() == nil {
-				state.Stop(runstate.Cause{Kind: runstate.Internal, Status: 1})
-				checkInputError(errors.Wrap(scanErr, "read input data"))
+			if runCtx.Err() != nil && config.Verbose {
+				log.Warningf("cancel reading file: %s", file)
 			}
 		}
 
@@ -862,6 +809,84 @@ type inputRecord struct {
 	terminated bool
 }
 
+// readInput appends one input using the same framing for pipes and files.
+// On cancellation, join the closer before restoring inherited descriptor flags.
+func readInput(ctx context.Context, file, delimiter string, records []inputRecord) ([]inputRecord, error) {
+	f := os.Stdin
+	if !isStdin(file) {
+		var err error
+		f, err = openInputFile(file)
+		if err != nil {
+			return nil, err
+		}
+	}
+	reader, restore, err := newInputReader(f, ctx)
+	if err != nil {
+		if !isStdin(file) {
+			_ = f.Close()
+		}
+		return nil, errors.Wrap(err, "prepare input reader")
+	}
+	closed := make(chan struct{})
+	stopClose := context.AfterFunc(ctx, func() {
+		_ = f.Close()
+		close(closed)
+	})
+
+	// split function for scanner
+	recordDelimiter := []byte(delimiter)
+	split := func(data []byte, atEOF bool) (advance int, token []byte, err error) {
+		if atEOF && len(data) == 0 {
+			return 0, nil, nil
+		}
+		if len(recordDelimiter) == 0 {
+			return 1, data[0:1], nil
+		}
+		i := bytes.Index(data, recordDelimiter)
+		if i >= 0 {
+			return i + len(recordDelimiter), data[0 : i+len(recordDelimiter)], nil
+		}
+		if atEOF {
+			return len(data), data, nil
+		}
+		return 0, nil, nil
+	}
+
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 0, 16384), 2147483647)
+	scanner.Split(split)
+	for scanner.Scan() {
+		if ctx.Err() != nil {
+			break
+		}
+		record := scanner.Text()
+		terminated := len(delimiter) > 0 && strings.HasSuffix(record, delimiter)
+		if terminated {
+			record = record[:len(record)-len(delimiter)]
+		}
+		// Empty records count toward neither batches nor the progress total.
+		if record != "" {
+			records = append(records, inputRecord{data: record, terminated: terminated})
+		}
+	}
+	if !stopClose() {
+		<-closed
+	}
+	restoreErr := restore()
+	if !isStdin(file) {
+		if err := f.Close(); err != nil && ctx.Err() == nil {
+			return nil, errors.Wrap(err, "close input file")
+		}
+	}
+	if restoreErr != nil {
+		return nil, errors.Wrap(restoreErr, "restore input flags")
+	}
+	if ctx.Err() == nil && scanner.Err() != nil {
+		return nil, errors.Wrap(scanner.Err(), "read input data")
+	}
+	return records, nil
+}
+
 // trimInputRecord applies the same whitespace rules to replacements and stdin.
 func trimInputRecord(record, mode string) string {
 	switch mode {
@@ -930,7 +955,8 @@ func executeArgs(args []string) {
 
 func init() {
 	RootCmd.Flags().BoolP("verbose", "", false, "print verbose information")
-	RootCmd.Flags().BoolP("version", "V", false, `print version information and check for update`)
+	RootCmd.Flags().BoolP("version", "V", false, "print version information")
+	RootCmd.Flags().Bool("check-update", false, "print version information and check GitHub for updates")
 	RootCmd.Flags().BoolP("eta", "", false, `show ETA, processed job counts, and elapsed time`)
 
 	RootCmd.Flags().IntP("jobs", "j", runtime.NumCPU(), "run n jobs in parallel (default value depends on your device)")
@@ -1077,9 +1103,10 @@ Use "{{.CommandPath}} [command] --help" for more information about a command.{{e
 
 // Config is the struct containing all global flags
 type Config struct {
-	Verbose bool
-	Version bool
-	ETA     bool
+	Verbose     bool
+	Version     bool
+	CheckUpdate bool
+	ETA         bool
 
 	Jobs          int
 	StartDelay    time.Duration
@@ -1176,9 +1203,10 @@ func getConfigs(cmd *cobra.Command) Config {
 	}
 
 	return Config{
-		Verbose: getFlagBool(cmd, "verbose"),
-		Version: getFlagBool(cmd, "version"),
-		ETA:     getFlagBool(cmd, "eta"),
+		Verbose:     getFlagBool(cmd, "verbose"),
+		Version:     getFlagBool(cmd, "version"),
+		CheckUpdate: getFlagBool(cmd, "check-update"),
+		ETA:         getFlagBool(cmd, "eta"),
 
 		Jobs:          getFlagPositiveInt(cmd, "jobs"),
 		StartDelay:    startDelay,

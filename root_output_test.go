@@ -259,7 +259,7 @@ func TestDiagnosticsRejectProtectedFileAliases(t *testing.T) {
 }
 
 func TestInformationalOutputRejectsProtectedFileAliases(t *testing.T) {
-	for _, flag := range []string{"--help", "--version"} {
+	for _, flag := range []string{"--help", "--version", "--check-update"} {
 		for _, role := range []string{"input", "stdin", "continue"} {
 			for _, sharedStderr := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/shared-stderr=%t", flag, role, sharedStderr), func(t *testing.T) {

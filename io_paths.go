@@ -240,16 +240,21 @@ func (f runFile) aliases(other runFile) bool {
 
 // validateRunFiles rejects destructive aliases and invalid paths before output
 // creation, and is repeated before truncation to cover newly created aliases.
-func validateRunFiles(config Config) error {
+// It returns pipe and socket positions for draining during a process wait.
+func validateRunFiles(config Config) ([]int, error) {
+	var streams []int
 	inputs := make([]runFile, 0, len(config.Infiles))
-	for _, path := range config.Infiles {
+	for i, path := range config.Infiles {
 		var stream *os.File
 		if isStdin(path) {
 			stream = os.Stdin
 		}
 		input, err := inspectRunFile("input", path, stream, false)
 		if err != nil {
-			return err
+			return nil, err
+		}
+		if input.info.Mode()&(os.ModeNamedPipe|os.ModeSocket) != 0 {
+			streams = append(streams, i)
 		}
 		inputs = append(inputs, input)
 	}
@@ -259,30 +264,30 @@ func validateRunFiles(config Config) error {
 	}
 	output, err := inspectRunFile("output", config.OutFile, stream, true)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	outputs := []runFile{output}
 	if config.Continue {
 		record, err := inspectRunFile("successful-command file", config.SuccCmdFile, nil, true)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		// Resume records must support finite reads, appending, and rollback.
 		// Reject streams before reading them or creating the output file.
 		if record.info != nil && !record.info.Mode().IsRegular() {
-			return fmt.Errorf("successful-command file must be a regular file: %s", config.SuccCmdFile)
+			return nil, fmt.Errorf("successful-command file must be a regular file: %s", config.SuccCmdFile)
 		}
 		if output.aliases(record) {
-			return fmt.Errorf("output and successful-command file refer to the same file")
+			return nil, fmt.Errorf("output and successful-command file refer to the same file")
 		}
 		outputs = append(outputs, record)
 	}
 	for _, output := range outputs {
 		for _, input := range inputs {
 			if output.aliases(input) {
-				return fmt.Errorf("%s and input %q refer to the same file", output.role, input.path)
+				return nil, fmt.Errorf("%s and input %q refer to the same file", output.role, input.path)
 			}
 		}
 	}
-	return nil
+	return streams, nil
 }

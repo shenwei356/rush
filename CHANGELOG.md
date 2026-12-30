@@ -1,18 +1,14 @@
 - rush v0.12.0
-    - **Add `-W/--wait-for-process` and `-w/--wait-for-process-exit` to wait for processes to appear or disappear before starting jobs**;
-        - Use `-U/--wait-for-process-duration` to require the condition to remain satisfied for a specified time.
-        - Use `-R/--wait-for-process-regexp` to match names with a regular expression.
-        - Set the checking interval with `-u/--wait-for-process-interval` (default 1 second); short-lived processes may be missed between checks.
-    - Explain `--delay`, `--load`, and `--memfree` in help; reorganize the usage guide into sections for process waiting, resource limits, and progress reporting.
-    - `--eta`: Show total elapsed time when the progress bar completes.
-    - Fix Windows timeouts incorrectly returning exit status 1 when a child is still exiting during cleanup.
-    - On Windows, avoid stopping unrelated processes whose recorded parent PID has been reused by a newer command.
-    - Reject out-of-range Linux process IDs before looking up executable names. [#79](https://github.com/shenwei356/rush/pull/79)
-    - `--continue`: Fix jobs with `{#}` or `{?}` being skipped when a different job saved the same literal command text.
-    - Report NUL bytes in expanded shell commands before starting the affected job. An invalid first job preserves existing output. Binary input remains supported with `--pipe`.
-    - Accept standard input redirected from the null device as empty input.
-    - Go process API: Honor cancellation and forced cleanup requested during startup, reject negative retry counts, and handle missing progress bars and nonpositive output chunk sizes.
-    - Reject damaged Windows release archives and empty executables before updating the Scoop manifest.
+    - **Wait for processes to appear (`-W/--wait-for-process`) or exit (`-w/--wait-for-process-exit`) before starting jobs.** Options include regex matching (`-R`), a minimum duration (`-U`), and a polling interval (`-u`).
+    - **Show elapsed time when the `--eta` progress bar completes**.
+    - Fix false `--continue` matches between jobs using `{#}` or `{?}` and identical literal commands.
+    - Preserve existing output when `--memfree` exceeds physical memory or the first command contains a NUL byte. Use `--pipe` for binary input.
+    - Treat stdin redirected from the null device as empty input.
+    - On Linux, fix process matching and cleanup exclusions for long script names and executables with a changed `argv[0]`. Reject out-of-range PIDs. [#79](https://github.com/shenwei356/rush/pull/79)
+    - On Windows, preserve timeout exit status 124 during cleanup and avoid stopping unrelated processes after PID reuse.
+    - Fix startup cancellation and forced cleanup in the Go process API. Reject negative retry counts and handle missing progress bars and nonpositive output chunk sizes.
+    - Reject damaged archives and empty executables before updating the Scoop manifest.
+    - `-V/--version` now prints only the installed version. Use `--check-update` to check GitHub for updates.
 - rush v0.11.1
     - Prevent file-descriptor exhaustion with many jobs or input files.
     - Fix child-process cleanup, executable exclusions, macOS/BSD process names, and hangs during failures, retries, and interrupts.
