@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/shenwei356/rush/process"
@@ -98,7 +99,7 @@ func waitForProcess(ctx context.Context, condition processWait, probe func(conte
 }
 
 // waitBeforeRun keeps interrupts responsive before the job signal monitor exists.
-func waitBeforeRun(config Config, streams []int) (map[int][]inputRecord, int, error) {
+func waitBeforeRun(config Config, streams [][]int) (map[int][]inputRecord, int, error) {
 	condition := config.ProcessWait
 	ctx, cancel := context.WithCancel(context.Background())
 	signals := make(chan os.Signal, 2)
@@ -116,31 +117,38 @@ func waitBeforeRun(config Config, streams []int) (map[int][]inputRecord, int, er
 		done <- waitForProcess(ctx, condition, condition.matcher.Exists)
 	}()
 
-	// A watched writer cannot exit while its pipe is full. Buffer its records
-	// by input position so regular files can still be read after the wait.
-	var inputDone chan error
-	var buffered map[int][]inputRecord
-	if !condition.present && len(streams) != 0 {
-		buffered = make(map[int][]inputRecord, len(streams))
-		inputDone = make(chan error, 1)
-		go func() {
-			var err error
-			for _, i := range streams {
-				buffered[i], err = readInput(ctx, config.Infiles[i], config.RecordDelimiter, nil)
-				if err != nil || ctx.Err() != nil {
+	// A blocked writer can neither exit nor launch the watched process.
+	// Buffer by input position; regular files are read after the wait.
+	type streamResult struct {
+		index   int
+		records []inputRecord
+		err     error
+	}
+	inputDone := make(chan streamResult)
+	buffered := make(map[int][]inputRecord, len(streams))
+	var readers sync.WaitGroup
+	pending := 0
+	for _, positions := range streams {
+		pending += len(positions)
+		readers.Go(func() {
+			for _, i := range positions {
+				records, err := readInput(ctx, config.Infiles[i], config.RecordDelimiter, nil)
+				select {
+				case inputDone <- streamResult{i, records, err}:
+				case <-ctx.Done():
+					return
+				}
+				if err != nil {
 					break
 				}
 			}
-			inputDone <- err
-		}()
+		})
 	}
 	defer func() {
 		cancel()
-		if inputDone != nil {
-			<-inputDone // Restore inherited input flags before exiting.
-		}
+		readers.Wait() // Restore inherited input flags before exiting.
 	}()
-	for done != nil || inputDone != nil {
+	for done != nil || pending > 0 {
 		select {
 		case sig := <-signals:
 			return nil, terminationStatus(sig), nil
@@ -149,11 +157,12 @@ func waitBeforeRun(config Config, streams []int) (map[int][]inputRecord, int, er
 				return nil, 0, err
 			}
 			done = nil
-		case err := <-inputDone:
-			inputDone = nil
-			if err != nil {
-				return nil, 0, err
+		case result := <-inputDone:
+			if result.err != nil {
+				return nil, 0, result.err
 			}
+			buffered[result.index] = result.records
+			pending--
 		}
 	}
 	// Prefer an already queued interrupt to releasing the jobs.

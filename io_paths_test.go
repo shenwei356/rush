@@ -134,7 +134,7 @@ func TestContinueRejectsDeviceRecordBeforeOutputCreation(t *testing.T) {
 	}
 	// A record path is irrelevant unless --continue is enabled. Ordinary input
 	// and output devices remain supported.
-	if _, err := validateRunFiles(Config{Infiles: []string{os.DevNull}, OutFile: os.DevNull, SuccCmdFile: os.DevNull}); err != nil {
+	if _, err := validateRunFiles(Config{Infiles: []string{os.DevNull}, OutFile: os.DevNull, SuccCmdFile: os.DevNull}, nil); err != nil {
 		t.Fatalf("unused record path or ordinary device stream rejected: %v", err)
 	}
 }

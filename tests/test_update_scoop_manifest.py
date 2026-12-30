@@ -1,3 +1,4 @@
+import gzip
 import io
 import json
 import pathlib
@@ -29,6 +30,15 @@ class ScoopManifestTest(unittest.TestCase):
             with tarfile.open(last, "w:gz") as archive:
                 archive.addfile(tarfile.TarInfo("rush.exe"))
             with self.assertRaisesRegex(ValueError, "empty rush.exe"):
+                update("v1.0.1", work, manifest)
+            self.assertEqual(manifest.read_text(), original)
+            # Corrupt only the second tar header, keeping the gzip checksum valid.
+            damaged = bytearray(gzip.decompress(complete))
+            header = bytearray(tarfile.TarInfo("extra.txt").tobuf())
+            header[0] ^= 1
+            damaged[1024:1536] = header
+            last.write_bytes(gzip.compress(damaged))
+            with self.assertRaises(ValueError):
                 update("v1.0.1", work, manifest)
             self.assertEqual(manifest.read_text(), original)
             last.write_bytes(complete)

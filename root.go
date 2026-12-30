@@ -167,8 +167,8 @@ Waiting before starting jobs:
     expressions (partial matching; use ^ and $ for a whole name). Matching ignores
     case by default on Windows. Use the process name, not a command line or path.
     Checks exclude rush itself.
-  - While waiting for processes to exit, rush reads piped input so a writer
-    can finish. Regular input files are read after the wait.
+  - Both modes read distinct input pipes concurrently while waiting, preserving
+    -i order. Regular input files are read after the wait.
   - The condition is checked only before the run. Jobs then follow -j and other
     start limits. --dry-run skips waiting; Ctrl+C cancels it.
 
@@ -233,7 +233,7 @@ Resource limits:
 
 		// -----------------------------------------------------------------
 
-		streams, err := validateRunFiles(config)
+		streams, err := validateRunFiles(config, nil)
 		checkError(err)
 		if !config.DryRun {
 			// Reject impossible limits before waiting or touching run files.
@@ -302,7 +302,7 @@ Resource limits:
 
 		// New files may expose aliases through symlinked paths. Check again
 		// before truncating the output or appending any successful commands.
-		_, err = validateRunFiles(config)
+		_, err = validateRunFiles(config, buffered)
 		checkError(err)
 		// Queue interrupts before changing inherited output flags. The monitor
 		// below handles them once the run state and process options are ready.

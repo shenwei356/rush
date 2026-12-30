@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -240,9 +241,7 @@ func (f runFile) aliases(other runFile) bool {
 
 // validateRunFiles rejects destructive aliases and invalid paths before output
 // creation, and is repeated before truncation to cover newly created aliases.
-// It returns pipe and socket positions for draining during a process wait.
-func validateRunFiles(config Config) ([]int, error) {
-	var streams []int
+func validateRunFiles(config Config, buffered map[int][]inputRecord) ([][]int, error) {
 	inputs := make([]runFile, 0, len(config.Infiles))
 	for i, path := range config.Infiles {
 		var stream *os.File
@@ -251,10 +250,12 @@ func validateRunFiles(config Config) ([]int, error) {
 		}
 		input, err := inspectRunFile("input", path, stream, false)
 		if err != nil {
+			// A producer may unlink its FIFO after opening it. Keep checking
+			// aliases for paths that still exist and require every unread input.
+			if _, read := buffered[i]; read && errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			return nil, err
-		}
-		if input.info.Mode()&(os.ModeNamedPipe|os.ModeSocket) != 0 {
-			streams = append(streams, i)
 		}
 		inputs = append(inputs, input)
 	}
@@ -289,5 +290,29 @@ func validateRunFiles(config Config) ([]int, error) {
 			}
 		}
 	}
-	return streams, nil
+	if config.ProcessWait.name != "" && !config.DryRun && buffered == nil {
+		return groupInputStreams(inputs), nil
+	}
+	return nil, nil
+}
+
+// groupInputStreams keeps repeated stdin and FIFO aliases from competing for
+// bytes. Distinct streams can then be drained concurrently in any order.
+func groupInputStreams(inputs []runFile) [][]int {
+	var groups [][]int
+nextInput:
+	for i, input := range inputs {
+		if input.info.Mode()&(os.ModeNamedPipe|os.ModeSocket) == 0 {
+			continue
+		}
+		for j, positions := range groups {
+			first := inputs[positions[0]]
+			if first.path == input.path || first.aliases(input) {
+				groups[j] = append(positions, i)
+				continue nextInput
+			}
+		}
+		groups = append(groups, []int{i})
+	}
+	return groups
 }

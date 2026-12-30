@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -51,9 +52,22 @@ func TestLinuxLongExecutableExclusions(t *testing.T) {
 	if err := os.WriteFile(path, data, 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, phase := range []string{"graceful", "force", "unrelated", "empty"} {
+	for _, phase := range []string{"graceful", "force", "symlink", "path", "unrelated", "empty"} {
 		t.Run(phase, func(t *testing.T) {
-			opts := &Options{NoStopExes: []string{"all"}, NoKillExes: []string{name}}
+			target, want := path, name
+			if phase == "symlink" || phase == "path" {
+				// The kernel exposes the same 15-byte prefix for both names.
+				want = name + "-" + phase
+				target = path + "-" + phase
+				if err := os.Symlink(path, target); err != nil {
+					t.Fatal(err)
+				}
+				if phase == "path" {
+					t.Setenv("PATH", filepath.Dir(target))
+					target = want
+				}
+			}
+			opts := &Options{NoStopExes: []string{"all"}, NoKillExes: []string{want}}
 			if phase == "graceful" {
 				opts.NoStopExes, opts.NoKillExes = []string{name}, []string{"all"}
 			} else if phase == "unrelated" {
@@ -66,8 +80,10 @@ func TestLinuxLongExecutableExclusions(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer controller.Close()
-			cmd := exec.CommandContext(context.Background(), path, "--test-sleep=30s")
-			cmd.Args[0] = name[:15] + "-alias"
+			cmd := exec.CommandContext(context.Background(), target, "--test-sleep=30s")
+			if want == name {
+				cmd.Args[0] = name[:15] + "-alias"
+			}
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			testutil.StartSleeper(t, cmd)
 			waited := make(chan struct{})
@@ -85,8 +101,13 @@ func TestLinuxLongExecutableExclusions(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, err := fullPlatformProcessName(p)
-			if err != nil || got != name {
-				t.Errorf("full name=%q, err=%v; snapshot name=%q; want %q", got, err, p.name, name)
+			if err != nil || got != want {
+				t.Errorf("full name=%q, err=%v; snapshot name=%q; want %q", got, err, p.name, want)
+			}
+			if want != name {
+				if found, err := HasProcessName(t.Context(), want); err != nil || !found {
+					t.Errorf("symlink %q not found: %v", want, err)
+				}
 			}
 			if phase == "empty" {
 				// Empty exclusions must not require executable-name inspection.

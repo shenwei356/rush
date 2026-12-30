@@ -35,15 +35,22 @@ def update(tag, assets_dir, manifest_path):
     for arch, filename in ARCHIVES.items():
         archive_path = assets_dir / filename
         with gzip.open(archive_path, "rb") as payload:
-            with tarfile.open(fileobj=payload, mode="r|") as archive:
-                members = archive.getmembers()
-                if len(members) != 1 or members[0].name != "rush.exe" or not members[0].isfile():
+            with tarfile.open(fileobj=payload, mode="r:") as archive:
+                member = archive.next()
+                if member is None or member.name != "rush.exe" or not member.isfile() or member.issparse():
                     raise ValueError(f"{filename} must contain only rush.exe at the archive root")
-                if members[0].size == 0:
+                if member.size <= 0:
                     raise ValueError(f"{filename} contains an empty rush.exe")
-            # Tar ends before the gzip trailer. Read to EOF to verify the checksum and size.
-            while payload.read(1024 * 1024):
-                pass
+            # tarfile can treat a corrupt second header as EOF. After rush.exe
+            # require only zero padding and at least two tar end blocks.
+            payload.seek(member.offset_data + member.size)
+            padding = 0
+            while block := payload.read(1024 * 1024):
+                if block.count(0) != len(block):
+                    raise ValueError(f"{filename} contains unexpected data after rush.exe")
+                padding += len(block)
+            if padding < 1024 or (member.size + padding) % 512:
+                raise ValueError(f"{filename} has an incomplete tar trailer")
         with archive_path.open("rb") as archive_file:
             digest = hashlib.file_digest(archive_file, "sha256").hexdigest()
         manifest["architecture"][arch]["url"] = (

@@ -153,6 +153,88 @@ func TestProcessWaitDrainsWatchedProducer(t *testing.T) {
 	}
 }
 
+func TestProcessWaitDrainsBeforeAppearance(t *testing.T) {
+	name := fmt.Sprintf("rush-after-input-%x", time.Now().UnixNano())
+	worker := testutil.NamedTestBinary(t, t.TempDir(), name)
+	// The watched process can only appear once the producer has finished.
+	producer := exec.Command("sh", "-c", `"$1" --test-producer && exec "$2" --test-sleep=30s >/dev/null`,
+		"sh", os.Args[0], worker)
+	reader, err := producer.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := producer.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close(); _ = producer.Process.Kill(); _ = producer.Wait() }()
+	cmd := rushTestCommand(t, "", "-W", name, "-u", "0.01", "--pipe", "cat")
+	cmd.Stdin = reader
+	waitForRush(t, cmd, 6*time.Second)
+	if cmd.ProcessState.ExitCode() != 0 || fmt.Sprint(cmd.Stdout) != producerPayload() {
+		t.Fatalf("exit=%d stderr=%s", cmd.ProcessState.ExitCode(), cmd.Stderr)
+	}
+}
+
+func TestProcessWaitUnlinkedFIFO(t *testing.T) {
+	path := t.TempDir() + "/input"
+	if err := syscall.Mkfifo(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := rushTestCommand(t, "", "-w", "rush-absent-test-worker", "-i", path, "echo {}")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if cmd.ProcessState == nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	})
+	waitForOpenPath(t, cmd.Process.Pid, path, 2*time.Second)
+	f, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	// Both ends remain usable after the producer unlinks its temporary FIFO.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("one\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	waitForStartedRush(t, cmd, 5*time.Second)
+	if cmd.ProcessState.ExitCode() != 0 || fmt.Sprint(cmd.Stdout) != "one\n" {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", cmd.ProcessState.ExitCode(), cmd.Stdout, cmd.Stderr)
+	}
+}
+
+func TestProcessWaitReverseFIFOOrder(t *testing.T) {
+	dir := t.TempDir()
+	first, second := dir+"/first", dir+"/second"
+	for _, path := range []string{first, second} {
+		if err := syscall.Mkfifo(path, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A single producer opens the pipes in reverse order. Repeated stdin
+	// must still be consumed by its first occurrence.
+	writer := exec.Command("sh", "-c", `echo second >"$2" && echo first >"$1"`, "sh", first, second)
+	if err := writer.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Process.Kill(); _ = writer.Wait() }()
+	cmd := rushTestCommand(t, "stdin\n", "-w", "rush-absent-test-worker",
+		"-i", "-", "-i", first, "-i", "-", "-i", second, "-n", "3", "--pipe", "cat")
+	waitForRush(t, cmd, 5*time.Second)
+	if cmd.ProcessState.ExitCode() != 0 || fmt.Sprint(cmd.Stdout) != "stdin\nfirst\nsecond\n" {
+		t.Fatalf("exit=%d stdout=%s stderr=%s", cmd.ProcessState.ExitCode(), cmd.Stdout, cmd.Stderr)
+	}
+}
+
 func TestProcessWaitInterrupt(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
 		output := filepath.Join(t.TempDir(), "output")

@@ -302,8 +302,8 @@ Waiting before starting jobs:
     expressions (partial matching; use ^ and $ for a whole name). Matching ignores
     case by default on Windows. Use the process name, not a command line or path.
     Checks exclude rush itself.
-  - While waiting for processes to exit, rush reads piped input so a writer
-    can finish. Regular input files are read after the wait.
+  - Both modes read distinct input pipes concurrently while waiting, preserving
+    -i order. Regular input files are read after the wait.
   - The condition is checked only before the run. Jobs then follow -j and other
     start limits. --dry-run skips waiting; Ctrl+C cancels it.
 
@@ -495,7 +495,9 @@ expressions match any part of the name: `word` matches `winword.exe`; use
 
 On Linux, rush checks the executable name to resolve process names that may be
 truncated to 15 bytes. For scripts and symbolic links, it uses the launch name
-when it matches the kernel name prefix.
+when it matches the kernel name prefix. If a symbolic link and its target
+share that prefix, rush checks that the launch path still refers to the
+running executable. Otherwise it falls back to the executable name.
 
 **Polling limits.** The first check is immediate. Each later check follows the
 previous scan and the `-u` pause, shortened if the `-U` duration is about to end.
@@ -506,11 +508,12 @@ reduce missed changes at the cost of more scanning, without guaranteeing
 detection of every short-lived process. Process presence does not imply service
 readiness.
 
-While `-w` waits for processes to exit, rush reads piped input so the upstream
-process can finish even if its output exceeds the pipe capacity. Regular input
-files are read after the wait. Mixing files and pipes preserves the order of
-the `-i` arguments. Both `-w` and `-W` postpone opening output and
-successful-command files until the wait ends.
+Both `-W` and `-w` read distinct input pipes concurrently while waiting. This
+lets a writer finish or launch the watched process even when its output exceeds
+the pipe capacity. Each open pipe needs a file descriptor. Rush buffers records
+in memory and processes them in `-i` order, even if writers finish out of order.
+Regular input files, output files and successful-command files are opened after
+the wait and after all input pipes reach EOF.
 
 Once released, jobs follow `-j` and the resource limits below. Later changes to
 the watched processes do not pause jobs. `--dry-run` skips waiting, `--verbose`

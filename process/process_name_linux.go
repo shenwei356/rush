@@ -3,14 +3,54 @@
 package process
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 )
+
+// verifiedLaunchName distinguishes a same-prefix symlink from a changed
+// argv[0]. Only read the first argument, even for very large command lines.
+func verifiedLaunchName(dir, comm, executable string) string {
+	f, err := os.Open(dir + "/cmdline")
+	if err != nil {
+		return executable
+	}
+	defer f.Close()
+	arg, err := bufio.NewReader(f).ReadSlice(0)
+	if err != nil {
+		return executable
+	}
+	path := string(arg[:len(arg)-1])
+	name := filepath.Base(path)
+	if name == executable || !strings.HasPrefix(name, comm) {
+		return executable
+	}
+	// Shells usually leave argv[0] bare for PATH launches. Treat the
+	// lookup as a candidate only; the file identity check is authoritative.
+	if path == name {
+		if resolved, err := exec.LookPath(name); err == nil {
+			path = resolved
+		}
+	}
+	// Keep relative symlink/.. components for the kernel to resolve.
+	if filepath.IsAbs(path) {
+		path = dir + "/root" + path
+	} else {
+		path = dir + "/cwd/" + path
+	}
+	if launch, err := os.Stat(path); err == nil {
+		if exe, err := os.Stat(dir + "/exe"); err == nil && os.SameFile(launch, exe) {
+			return name
+		}
+	}
+	return executable
+}
 
 // linuxProcessName extends a possibly truncated kernel name without trusting
 // an unrelated argv[0] or substituting an interpreter for its script.
@@ -23,7 +63,7 @@ var linuxProcessName = func(pid int, comm string) (string, error) {
 	if exe, err := os.Readlink(filepath.Join(dir, "exe")); err == nil {
 		name := strings.TrimSuffix(filepath.Base(exe), " (deleted)")
 		if strings.HasPrefix(name, comm) {
-			return name, nil
+			return verifiedLaunchName(dir, comm, name), nil
 		}
 	}
 

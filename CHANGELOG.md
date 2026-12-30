@@ -1,13 +1,13 @@
 - rush v0.12.0
-    - **Wait for processes to appear (`-W/--wait-for-process`) or exit (`-w/--wait-for-process-exit`) before starting jobs.** Options include regex matching (`-R`), a minimum duration (`-U`), and a polling interval (`-u`).
+    - **Wait for processes to appear (`-W/--wait-for-process`) or exit (`-w/--wait-for-process-exit`) before starting jobs.** Options include regex matching (`-R`), a minimum duration (`-U`), and a polling interval (`-u`). Both modes read input pipes concurrently and preserve `-i` order.
     - **Show elapsed time when the `--eta` progress bar completes**.
     - Fix false `--continue` matches between jobs using `{#}` or `{?}` and identical literal commands.
     - Preserve existing output when `--memfree` exceeds physical memory or the first command contains a NUL byte. Use `--pipe` for binary input.
     - Treat stdin redirected from the null device as empty input.
-    - On Linux, fix process matching and cleanup exclusions for long script names and executables with a changed `argv[0]`. Reject out-of-range PIDs. [#79](https://github.com/shenwei356/rush/pull/79)
+    - On Linux, fix process matching and cleanup exclusions for long script names, symbolic links sharing a name prefix with their targets, and executables with a changed `argv[0]`. Reject out-of-range PIDs. [#79](https://github.com/shenwei356/rush/pull/79)
     - On Windows, preserve timeout exit status 124 during cleanup and avoid stopping unrelated processes after PID reuse.
     - Fix startup cancellation and forced cleanup in the Go process API. Reject negative retry counts and handle missing progress bars and nonpositive output chunk sizes.
-    - Reject damaged archives and empty executables before updating the Scoop manifest.
+    - Reject damaged tar headers, incomplete archives, and empty executables before updating the Scoop manifest.
     - `-V/--version` now prints only the installed version. Use `--check-update` to check GitHub for updates.
 - rush v0.11.1
     - Prevent file-descriptor exhaustion with many jobs or input files.
