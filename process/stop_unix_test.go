@@ -548,3 +548,44 @@ func TestUnixCleanupContinuesAfterMemberSignalFailure(t *testing.T) {
 		})
 	}
 }
+
+// The subshell exits before cleanup. Its background child still belongs to
+// the command group but can no longer be found by walking parent PIDs.
+func TestUnixCleanupReparentedGroupMember(t *testing.T) {
+	path := t.TempDir() + "/pid"
+	cmd := getCommand(context.Background(), fmt.Sprintf(
+		`child=$(trap "" INT; sleep 30 >/dev/null 2>&1 & echo $!); echo "$child" > %q; exec sleep 30`, path))
+	controller, err := newPlatformProcessController(&Options{CleanupTime: 100 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		_ = cmd.Wait()
+	}()
+	if err := controller.Started(cmd); err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Finished(cmd)
+	pid := waitProcessPIDFile(t, path)
+	child, err := lookupPlatformProcess(pid)
+	if err != nil || child.pgid != cmd.Process.Pid || child.ppid == cmd.Process.Pid || child.zombie {
+		t.Fatalf("expected reparented member of group %d: %+v, %v", cmd.Process.Pid, child, err)
+	}
+	if err := controller.KillCommand(cmd); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		p, err := lookupPlatformProcess(pid)
+		if unixProcessGone(err) || (err == nil && (p.zombie || p.identity != child.identity)) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("reparented group member survived cleanup")
+}

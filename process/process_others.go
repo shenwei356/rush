@@ -78,7 +78,7 @@ func terminateUnregisteredCommand(cmd *exec.Cmd, opts *Options) error {
 		return controller.stop(root, opts.CleanupTime, opts.forceStopChannel())
 	}
 	known := map[int]platformProcess{p.pid: p}
-	if err := refreshUnixTree(root, known); err != nil {
+	if err := refreshUnixTree(root, known, true); err != nil {
 		return err
 	}
 	return controller.signalForce(root, known)
@@ -169,23 +169,8 @@ func (c *unixController) stop(root ProcessRecord, cleanup time.Duration, force <
 	known := make(map[int]platformProcess)
 	if err == nil {
 		known[p.pid] = p
-	} else {
-		// The group may outlive its leader. Its ID cannot be reused while
-		// members remain, so retain the members found before signaling it.
-		all, scanErr := snapshotPlatformProcesses()
-		if scanErr != nil {
-			return scanErr
-		}
-		for pid, member := range all {
-			if member.pgid == root.pgid && !member.zombie {
-				known[pid] = member
-			}
-		}
-		if len(known) == 0 {
-			return nil
-		}
 	}
-	if err := refreshUnixTree(root, known); err != nil {
+	if err := refreshUnixTree(root, known, true); err != nil || len(known) == 0 {
 		return err
 	}
 	// One denied member must not prevent escalation for other identified
@@ -214,7 +199,7 @@ func (c *unixController) stop(root ProcessRecord, cleanup time.Duration, force <
 		}
 	}
 FORCE:
-	if err := refreshUnixTree(root, known); err != nil {
+	if err := refreshUnixTree(root, known, false); err != nil {
 		return errors.Join(gracefulErr, err)
 	}
 	return errors.Join(gracefulErr, c.signalForce(root, known))
@@ -231,13 +216,23 @@ func validateRootProcess(root ProcessRecord) (platformProcess, error) {
 	return p, nil
 }
 
-func refreshUnixTree(root ProcessRecord, known map[int]platformProcess) error {
+func refreshUnixTree(root ProcessRecord, known map[int]platformProcess, initial bool) error {
 	all, err := snapshotPlatformProcesses()
 	if err != nil {
 		return fmt.Errorf("enumerate descendants of %d: %w", root.pid, err)
 	}
 	if p, ok := all[root.pid]; ok && (p.identity != root.identity || p.pgid != root.pgid) {
 		return fmt.Errorf("process identity changed for pid %d", root.pid)
+	}
+	// Reparented workers can outlive both their parent and the group leader.
+	// Seed the first snapshot from the private group. On later scans require
+	// a surviving identity before accepting new members of the same PGID.
+	groupKnown := initial
+	for pid, old := range known {
+		if p, ok := all[pid]; ok && p.identity == old.identity && p.pgid == root.pgid {
+			groupKnown = true
+			break
+		}
 	}
 	for {
 		added := false
@@ -249,6 +244,11 @@ func refreshUnixTree(root ProcessRecord, known map[int]platformProcess) error {
 				if old.identity == p.identity {
 					known[pid] = p
 				}
+				continue
+			}
+			if groupKnown && p.pgid == root.pgid {
+				known[pid] = p
+				added = true
 				continue
 			}
 			if parent, ok := known[p.ppid]; ok {
@@ -266,7 +266,7 @@ func refreshUnixTree(root ProcessRecord, known map[int]platformProcess) error {
 }
 
 func refreshAndCheckUnixTree(root ProcessRecord, known map[int]platformProcess) (bool, error) {
-	if err := refreshUnixTree(root, known); err != nil {
+	if err := refreshUnixTree(root, known, false); err != nil {
 		return false, err
 	}
 	for pid, expected := range known {

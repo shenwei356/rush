@@ -493,11 +493,13 @@ expressions match any part of the name: `word` matches `winword.exe`; use
 `^winword\.exe$` for the whole name. Windows expressions ignore case by default;
 `(?-i)` enables case sensitivity, and `(?i)` ignores case on other platforms.
 
-On Linux, rush checks the executable name to resolve process names that may be
-truncated to 15 bytes. For scripts and symbolic links, it uses the launch name
-when it matches the kernel name prefix. If a symbolic link and its target
-share that prefix, rush checks that the launch path still refers to the
-running executable. Otherwise it falls back to the executable name.
+On Linux, the kernel can truncate process names to 15 bytes. To recover a
+long script name, rush checks the script's shebang against the interpreter
+and its optional argument, even when both names share the same prefix.
+If the script has moved or is unreadable, the full name may be unavailable.
+For a symbolic link sharing the target's prefix, rush uses the link name
+only if the launch path still points to the running executable. Otherwise
+it falls back to the executable name.
 
 **Polling limits.** The first check is immediate. Each later check follows the
 previous scan and the `-u` pause, shortened if the `-U` duration is about to end.
@@ -513,7 +515,9 @@ lets a writer finish or launch the watched process even when its output exceeds
 the pipe capacity. Each open pipe needs a file descriptor. Rush buffers records
 in memory and processes them in `-i` order, even if writers finish out of order.
 Regular input files, output files and successful-command files are opened after
-the wait and after all input pipes reach EOF.
+the wait and after all input pipes reach EOF. Before opening these files,
+rush checks again that stderr does not point to an input file or the
+successful-command file.
 
 Once released, jobs follow `-j` and the resource limits below. Later changes to
 the watched processes do not pause jobs. `--dry-run` skips waiting, `--verbose`

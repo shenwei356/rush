@@ -4,29 +4,70 @@ package process
 
 import (
 	"bufio"
-	"bytes"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
-// verifiedLaunchName distinguishes a same-prefix symlink from a changed
-// argv[0]. Only read the first argument, even for very large command lines.
-func verifiedLaunchName(dir, comm, executable string) string {
-	f, err := os.Open(dir + "/cmdline")
+// processPath preserves symlink/.. traversal in the process's own filesystem.
+func processPath(dir, path string) string {
+	if filepath.IsAbs(path) {
+		return dir + "/root" + path
+	}
+	return dir + "/cwd/" + path
+}
+
+// argv[0] can be changed independently of the running executable.
+func sameExecutable(dir, path string) bool {
+	launch, err := os.Stat(processPath(dir, path))
 	if err != nil {
-		return executable
+		return false
+	}
+	exe, err := os.Stat(dir + "/exe")
+	return err == nil && os.SameFile(launch, exe)
+}
+
+// A prefix match alone cannot distinguish a script from an ordinary argument.
+// Linux inserts the interpreter and at most one unsplit shebang argument.
+func matchesShebang(path string, args []string) bool {
+	// Pin the candidate before opening it for reading. An argument can name
+	// a FIFO or device, which must never be consumed by a process scan.
+	ref, err := os.OpenFile(path, unix.O_PATH, 0)
+	if err != nil {
+		return false
+	}
+	defer ref.Close()
+	info, err := ref.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+		return false
+	}
+	f, err := os.Open("/proc/self/fd/" + strconv.Itoa(int(ref.Fd())))
+	if err != nil {
+		return false
 	}
 	defer f.Close()
-	arg, err := bufio.NewReader(f).ReadSlice(0)
-	if err != nil {
-		return executable
+	var header [256]byte // Linux BINPRM_BUF_SIZE
+	n, _ := f.Read(header[:])
+	line, _, _ := strings.Cut(string(header[:n]), "\n")
+	if !strings.HasPrefix(line, "#!") {
+		return false
 	}
-	path := string(arg[:len(arg)-1])
+	line = strings.Trim(line[2:], " \t")
+	if i := strings.IndexAny(line, " \t"); i >= 0 {
+		return len(args) == 2 && args[0] == line[:i] && args[1] == strings.TrimLeft(line[i:], " \t")
+	}
+	return len(args) == 1 && args[0] == line
+}
+
+// verifiedLaunchName distinguishes a same-prefix symlink from a changed argv[0].
+func verifiedLaunchName(dir, comm, executable, path string) string {
 	name := filepath.Base(path)
 	if name == executable || !strings.HasPrefix(name, comm) {
 		return executable
@@ -38,16 +79,8 @@ func verifiedLaunchName(dir, comm, executable string) string {
 			path = resolved
 		}
 	}
-	// Keep relative symlink/.. components for the kernel to resolve.
-	if filepath.IsAbs(path) {
-		path = dir + "/root" + path
-	} else {
-		path = dir + "/cwd/" + path
-	}
-	if launch, err := os.Stat(path); err == nil {
-		if exe, err := os.Stat(dir + "/exe"); err == nil && os.SameFile(launch, exe) {
-			return name
-		}
+	if sameExecutable(dir, path) {
+		return name
 	}
 	return executable
 }
@@ -59,27 +92,44 @@ var linuxProcessName = func(pid int, comm string) (string, error) {
 		return "", fmt.Errorf("pid out of int32 range: %d", pid)
 	}
 	dir := filepath.Join("/proc", strconv.Itoa(pid))
-	// The executable is independent of argv[0], even after exec -a.
-	if exe, err := os.Readlink(filepath.Join(dir, "exe")); err == nil {
-		name := strings.TrimSuffix(filepath.Base(exe), " (deleted)")
-		if strings.HasPrefix(name, comm) {
-			return verifiedLaunchName(dir, comm, name), nil
-		}
-	}
-
-	// A symlink can supply argv[0]. For a shebang, Linux inserts the
-	// interpreter and at most one optional argument before the script path.
-	data, err := os.ReadFile(filepath.Join(dir, "cmdline"))
+	exe, _ := os.Readlink(dir + "/exe")
+	name := strings.TrimSuffix(filepath.Base(exe), " (deleted)")
+	matchesExe := strings.HasPrefix(name, comm)
+	f, err := os.Open(dir + "/cmdline")
 	if err != nil {
-		return "", err
-	}
-	for i := 0; i < 3 && len(data) > 0; i++ {
-		arg, rest, _ := bytes.Cut(data, []byte{0})
-		name := filepath.Base(string(arg))
-		if strings.HasPrefix(name, comm) {
+		if matchesExe {
 			return name, nil
 		}
-		data = rest
+		return "", err
+	}
+	defer f.Close()
+	// A script may share its entire kernel prefix with its interpreter.
+	// Check only the possible launch paths, even for huge command lines.
+	reader := bufio.NewReader(f)
+	var args [3]string
+	for i := range args {
+		arg, err := reader.ReadSlice(0)
+		if err != nil {
+			if err != io.EOF && err != bufio.ErrBufferFull && !matchesExe {
+				return "", err
+			}
+			break
+		}
+		args[i] = string(arg[:len(arg)-1])
+		if i == 0 {
+			continue
+		}
+		base := filepath.Base(args[i])
+		if strings.HasPrefix(base, comm) && sameExecutable(dir, args[0]) &&
+			matchesShebang(processPath(dir, args[i]), args[:i]) {
+			return base, nil
+		}
+	}
+	if matchesExe {
+		return verifiedLaunchName(dir, comm, name, args[0]), nil
+	}
+	if base := filepath.Base(args[0]); strings.HasPrefix(base, comm) {
+		return base, nil
 	}
 	return comm, nil
 }

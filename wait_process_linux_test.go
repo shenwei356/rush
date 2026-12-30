@@ -268,3 +268,61 @@ func waitForProcessWaitNotice(t *testing.T, cmd *exec.Cmd) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+func TestProcessWaitRechecksStderr(t *testing.T) {
+	for _, role := range []string{"input", "journal"} {
+		t.Run(role, func(t *testing.T) {
+			dir := t.TempDir()
+			fifo, target := dir+"/fifo", dir+"/"+role
+			if err := syscall.Mkfifo(fifo, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(target, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			diag, err := os.Create(dir + "/diag")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer diag.Close()
+			args := []string{"-w", "rush-absent-test-worker", "-i", fifo}
+			if role == "input" {
+				args = append(args, "-i", target)
+			} else {
+				args = append(args, "-c", "-C", target)
+			}
+			cmd := rushTestCommand(t, "", append(args, "echo error >&2")...)
+			cmd.Stderr = diag
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if cmd.ProcessState == nil {
+					_ = cmd.Process.Kill()
+					_ = cmd.Wait()
+				}
+			}()
+			// The open FIFO pins the wait between initial validation and release.
+			waitForOpenPath(t, cmd.Process.Pid, fifo, 2*time.Second)
+			if err := os.Rename(diag.Name(), target); err != nil {
+				t.Fatal(err)
+			}
+			writer, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = writer.WriteString("x\n")
+			_ = writer.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitForStartedRush(t, cmd, 5*time.Second)
+			if cmd.ProcessState.Success() || !strings.Contains(fmt.Sprint(cmd.Stdout), "stderr and ") {
+				t.Fatalf("expected stderr alias error, got %v stdout=%s", cmd.ProcessState, cmd.Stdout)
+			}
+			if data, err := os.ReadFile(target); err != nil || len(data) != 0 {
+				t.Fatalf("%s changed: %q, %v", role, data, err)
+			}
+		})
+	}
+}

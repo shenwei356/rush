@@ -247,10 +247,13 @@ Resource limits:
 		if config.ProcessWait.name != "" && !config.DryRun {
 			var status int
 			buffered, status, err = waitBeforeRun(config, streams)
-			checkError(err)
 			if status != 0 {
 				os.Exit(status)
 			}
+			// Paths may now point at inherited stderr. Protect them before
+			// reporting wait errors or opening the successful-command file.
+			checkError(protectRunStream(config, os.Stderr))
+			checkError(err)
 		}
 
 		// TmpOutputDataBuffer = config.BufferSize

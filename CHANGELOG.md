@@ -4,7 +4,9 @@
     - Fix false `--continue` matches between jobs using `{#}` or `{?}` and identical literal commands.
     - Preserve existing output when `--memfree` exceeds physical memory or the first command contains a NUL byte. Use `--pipe` for binary input.
     - Treat stdin redirected from the null device as empty input.
-    - On Linux, fix process matching and cleanup exclusions for long script names, symbolic links sharing a name prefix with their targets, and executables with a changed `argv[0]`. Reject out-of-range PIDs. [#79](https://github.com/shenwei356/rush/pull/79)
+    - On Unix, fix background workers surviving a timeout or interruption when their parent has already exited.
+    - Protect input files and successful-command records if their paths start referring to stderr while waiting for a process.
+    - On Linux, fix process matching and cleanup exclusions when long scripts or symbolic links share a name prefix with their interpreter or target. Avoid matching ordinary arguments when `argv[0]` changes. Reject out-of-range PIDs. [#79](https://github.com/shenwei356/rush/pull/79)
     - On Windows, preserve timeout exit status 124 during cleanup and avoid stopping unrelated processes after PID reuse.
     - Fix startup cancellation and forced cleanup in the Go process API. Reject negative retry counts and handle missing progress bars and nonpositive output chunk sizes.
     - Reject damaged tar headers, incomplete archives, and empty executables before updating the Scoop manifest.

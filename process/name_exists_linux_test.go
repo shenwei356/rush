@@ -14,7 +14,70 @@ import (
 	"github.com/shenwei356/rush/internal/testutil"
 )
 
-func TestMain(m *testing.M) { testutil.SleepMain(m) }
+func TestMain(m *testing.M) {
+	// Act as a shebang interpreter without relying on a renamed system shell.
+	if len(os.Args) == 3 && os.Args[1] == "--test-interpreter" {
+		var b [1]byte
+		_, _ = os.Stdin.Read(b[:])
+		os.Exit(0)
+	}
+	testutil.SleepMain(m)
+}
+
+func TestLinuxScriptAndArgumentNames(t *testing.T) {
+	dir := t.TempDir()
+	prefix := fmt.Sprintf("r%014x", time.Now().UnixNano()&0xffffffffffffff)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	interpreter := dir + "/" + prefix + "-interpreter"
+	if err := os.WriteFile(interpreter, data, 0700); err != nil {
+		t.Fatal(err)
+	}
+	script := dir + "/" + prefix + "-script"
+	if err := os.WriteFile(script, []byte("#!"+interpreter+" --test-interpreter\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := testutil.NamedTestBinary(t, dir, prefix+"-alias")
+	logFile := dir + "/" + prefix + ".log"
+	if err := os.WriteFile(logFile, []byte("data"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, argv0, argument, pattern string
+		want                           bool
+	}{
+		{"script", "", script, prefix + "-script", true},
+		{"ordinary argument", exe, logFile, prefix + ".log", false},
+		{"changed argv0", interpreter, script, prefix + "-script", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := exec.Command(tc.argument)
+			if tc.argv0 != "" {
+				// Even a real script can be an argument to a different executable.
+				cmd = exec.Command(alias, "--test-interpreter", tc.argument)
+				cmd.Args[0] = tc.argv0
+			}
+			in, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer in.Close()
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+			if found, err := HasProcessName(t.Context(), tc.pattern); err != nil || found != tc.want {
+				t.Fatalf("script match=%t, err=%v, want %t", found, err, tc.want)
+			}
+		})
+	}
+}
 
 func TestProcessNameOfLongScript(t *testing.T) {
 	prefix := fmt.Sprintf("r%014x", time.Now().UnixNano()&0xffffffffffffff)
